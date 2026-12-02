@@ -8,12 +8,17 @@
 
 ## ZFTurbo / Music-Source-Separation-Training
 
-`configs/`、`models/`、`utils/`、`train*.py`、`valid*.py`、`inference.py`、
-`ensemble.py` 等文件的原始版本来自：
+`models/`、`utils/`、`inference.py`、`ensemble.py`、`docs/` 等文件的原始版本来自：
 
 - 项目: https://github.com/ZFTurbo/Music-Source-Separation-Training
 - 作者: Roman Solovyev (ZFTurbo)
 - 原许可: MIT
+
+**注意**：本仓库在 2026-11 做过两次裁剪，上游的 `configs/`、`train*.py`、
+`valid*.py`、`gui/`、`scripts/`、`tests/` 已从本仓库移除（详见
+[STRUCTURE.md](STRUCTURE.md) §1 的裁剪清单）。上述目录/文件的上游 MIT 授权
+仍然对**上游原始发布**有效，但本仓库不再包含它们的副本。当前仓库中仍派生自
+上游的部分只有 `models/`、`utils/`、`inference.py`、`ensemble.py`、`docs/`。
 
 上游原作者的 MIT 授权针对**其自行发布的原始代码**不可撤销，该授权对上游
 原始代码继续有效，与本仓库的选择无关。本仓库发布的**本版本整体**（含全部
@@ -51,4 +56,5 @@ SOFTWARE.
 - [lucidrains/BS-RoFormer](https://github.com/lucidrains/BS-RoFormer) — RoFormer 架构
 - 模型权重作者: KimberleyJensen / anvuew / aufr33 / viperx / gabox 等
   （权重文件不入库，见 `.gitignore` 与 [README.md](README.md) 对应章节）
-- `gui/` 下的 Poppins 字体与图标素材沿用上游仓库中的版权归属
+- 上游 `gui/` 下的 Poppins 字体与图标素材（本仓库已移除 `gui/`，此处仅作
+  来源记录，不再随本仓库分发）

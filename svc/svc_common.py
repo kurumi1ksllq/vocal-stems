@@ -88,14 +88,80 @@ FORCE_CPU = os.environ.get("VS_FORCE_CPU", "").strip() in ("1", "true", "yes")
 
 
 BIGSHIFTS = 1          # 循环平移平均次数(1=最快,2=略好但耗时×2)
-PARALLEL = 2           # 同时跑的分离进程数(8GB 显存实测单模型 <1GB,并行 2 稳妥)
 TARGET_LUFS = -16.0    # 输入响度规范化目标
 SAMPLE_RATE = 44100
 
-# 融合算法默认值。旧版用 median_fft / avg_fft,它们直接对复数运算,
-# 偶数个模型时取两个反相复数的均值会让幅度腰斩(细频段听感上「被抹掉」)。
-# 新算法把幅度和相位分开: 幅度取统计量,相位取幅度最大那一路。
-FUSE_MODES = ("mag_median_fft", "mag_avg_fft")
+# ---------------- 分轨定义 ----------------
+# 多轨模型的输出全集。顺序与 BS-Roformer SW 的 training.instruments 一致,
+# 改这里之前先对照 models/config_bs_roformer_sw6.yaml。
+MULTI_STEM_KEYS = ("vocals", "drums", "bass", "guitar", "piano", "other")
+
+# 除人声以外的乐器轨。勾中其中任意一条,就必须走多轨模型 ——
+# 单轨模型只认 vocals,给不了别的。
+INSTRUMENT_KEYS = ("drums", "bass", "guitar", "piano", "other")
+
+# 可选轨的稳定顺序(前端按这个顺序排勾选框,日志和文件名也按它走)
+STEM_KEYS = ("vocals",) + INSTRUMENT_KEYS
+
+# 中文名。文件名前缀、fusion 标签、日志都用它,只在这里定义一次。
+STEM_LABELS = {
+    "vocals": "人声",
+    "instrumental": "伴奏",
+    "drums": "鼓",
+    "bass": "贝斯",
+    "guitar": "吉他",
+    "piano": "钢琴",
+    "other": "其他乐器",
+}
+
+
+def stem_label(key):
+    return STEM_LABELS.get(key, key)
+
+
+def stem_prefix(key):
+    """交付文件名的前缀,如 01_人声 / 01_鼓。"""
+    return "01_" + stem_label(key)
+
+
+def stem_filename(out_dir, key, short):
+    """某一轨在产出目录里的交付路径。"""
+    return os.path.join(out_dir, f"{stem_prefix(key)}_{short}.wav")
+
+
+def parse_stems(raw):
+    """把 --stems / 前端传来的选择规范成有序去重的 key 列表。
+
+    接受 None、字符串("vocals,drums")、或已切好的列表。
+    空选择回退到 ("vocals",) —— 什么都不选等于只要人声,不留空跑。
+    未知 key 直接报错,别静默丢掉(否则用户以为分了六轨,实际少了)。
+    """
+    if raw is None:
+        return ["vocals"]
+    if isinstance(raw, str):
+        items = [s.strip() for s in raw.replace("，", ",").split(",")]
+    else:
+        items = [str(s).strip() for s in raw]
+    items = [s for s in items if s]
+    if not items:
+        return ["vocals"]
+    unknown = [s for s in items if s not in STEM_KEYS]
+    if unknown:
+        raise SystemExit(
+            f"未知的分轨: {unknown}\n可选: {', '.join(STEM_KEYS)}"
+        )
+    picked = set(items)
+    return [k for k in STEM_KEYS if k in picked]
+
+
+def needs_multi(selected):
+    """勾了任一乐器轨就走多轨模型;只有 vocals 时走单轨模型。
+
+    注意「人声 + 某个乐器」也走多轨:一套模型出全部轨,
+    否则人声来自 A、乐器来自 B,两条轨对不齐也拼不回去。
+    """
+    return any(k in INSTRUMENT_KEYS for k in selected)
+
 
 AUDIO_EXT = (".wav", ".mp3", ".flac", ".m4a", ".aac", ".ogg", ".opus",
              ".wma", ".aiff", ".aif", ".ape", ".mp4", ".mkv", ".mov")
@@ -256,117 +322,114 @@ def collect_inference(proc, step, store_dir):
     return stems
 
 
-def run_inference_parallel(steps, input_path, out_dir):
-    """并行跑一批模型(每批 PARALLEL 个),返回 {short: {stem: path}}"""
+def run_inference(steps, input_path, out_dir):
+    """逐个跑模型,返回 {short: {stem: path}}。
+
+    2026-11-17: 不再并行。现在每套只有 1 个模型,并行没有可并的东西;
+    而多轨模型本来就吃满 8GB,再叠一个只会 OOM。串行也更省显存。
+    """
     results = {}
-    batch = []
     for step in steps:
-        d = os.path.join(out_dir, step["sub"])
-        batch.append((step, start_inference(step, input_path, d)))
-        if len(batch) >= PARALLEL:
-            for s, p in batch:
-                results[s["short"]] = collect_inference(p, s, os.path.join(out_dir, s["sub"]))
-            batch = []
-    for s, p in batch:
-        results[s["short"]] = collect_inference(p, s, os.path.join(out_dir, s["sub"]))
+        store = os.path.join(out_dir, step["sub"])
+        proc = start_inference(step, input_path, store)
+        results[step["short"]] = collect_inference(proc, step, store)
     return results
 
 
-# ---------------- 融合 ----------------
-def run_ensemble(files, mode, output):
-    cmd = [PY, "-u", ENS, "--files"] + files + ["--type", mode, "--output", output]
-    env = os.environ.copy()
-    env.pop("PYTHONPATH", None)
-    try:
-        r = subprocess.run(cmd, env=env, capture_output=True, text=True,
-                           encoding="utf-8", errors="replace", timeout=3600, cwd=MSST)
-    except subprocess.TimeoutExpired:
-        return False, "ensemble 超时"
-    if r.returncode != 0 or not os.path.exists(output):
-        return False, r.stderr[-600:]
-    return True, ""
+# ---------------- 取交付轨 ----------------
+def pick_stem(task_root, key):
+    """按标签在任务文件夹里找那一轨的文件。
 
+    key 可以是英文 key("vocals")也可以是中文标签("纯主唱")—— 去和声的产物
+    用的是 `02_纯主唱_*`,序号和前缀都跟分轨不一样,所以只按中间的标签匹配,
+    不写死 `01_`。交付号(index)留给人工阅读,不参与查找。
 
-def ensemble_files(out_dir, files, label, modes=None):
-    """多文件融合;files = {短名: wav路径};输出 <label>_融合N模型_<mode>.wav
-
-    默认给 mag_median_fft + mag_avg_fft:
-      mag_median_fft  幅度取中位,相位取最响那一路(推荐,不会相位抵消)
-      mag_avg_fft     幅度加权平均,相位取最响那一路
-    旧的 median_fft / avg_fft 直接对复数做运算,偶数个模型时会因相位差抵消
-    幅度,细频段听感上会「被抹掉」,所以这里不再默认产出。
+    任务文件夹是 stepN 结构(issue #4):交付 wav 在 step1/ step2/ 子目录里,
+    旧版平铺结构也兼容 —— 两种位置都搜。
     """
-    if modes is None:
-        modes = FUSE_MODES
-    items = []
-    for name, p in files.items():
-        d = probe_duration(p)
-        if d is None:
-            say(f"  融合: {name} 时长探测失败,跳过")
-            continue
-        items.append((name, p, d))
-    if len(items) < 2:
-        say("  融合:不足 2 个模型输出,跳过")
-        return {}
-    tmp = os.path.join(out_dir, "_ensemble_in")
-    os.makedirs(tmp, exist_ok=True)
-    common = min(d for _, _, d in items)
-    paths, order = [], []
-    for name, p, d in items:
-        dst = os.path.join(tmp, f"{name}.wav")
-        if d > common + 0.01:
-            trim_wav(p, dst, common)
-        else:
-            shutil.copy2(p, dst)
-        paths.append(dst)
-        order.append(name)
-
-    n = len(paths)
-    made = {}
-    try:
-        for mode in modes:
-            out = os.path.join(out_dir, f"{label}_融合{n}模型_{mode}.wav")
-            ok, err = run_ensemble(paths, mode, out)
-            if ok:
-                say(f"  融合 {n} 模型 {mode} 完成 → {os.path.basename(out)}")
-                made[mode] = out
-            else:
-                say(f"  融合 {mode} 失败: {err}")
-    finally:
-        shutil.rmtree(tmp, ignore_errors=True)
-    return made
-
-
-def pick_fused(out_dir, label, n, prefer="mag_median_fft"):
-    """优先取 prefer 指定的融合结果,退回其他已产出的模式"""
-    order = [prefer, "mag_median_fft", "mag_avg_fft", "median_fft", "avg_fft"]
-    seen = []
-    for m in order:
-        if m in seen:
-            continue
-        seen.append(m)
-        p = os.path.join(out_dir, f"{label}_融合{n}模型_{m}.wav")
-        if os.path.exists(p):
-            return p
-    return None
+    label = STEM_LABELS.get(key, key)
+    hits = []
+    for d in task_stem_dirs(task_root):
+        for p in glob.glob(os.path.join(d, f"*_{label}_*.wav")):
+            if not os.path.basename(p).startswith("_"):
+                hits.append(p)
+    return sorted(hits)[0] if hits else None
 
 
 # ---------------- 输出目录 / 收尾 ----------------
-def make_out_dir(src, tag):
-    ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
-    base = os.path.splitext(os.path.basename(src.rstrip("\\/")))[0] if os.path.isfile(src) \
+def _task_base_name(src):
+    """任务文件夹名里的输入名部分:文件去扩展名,目录用原名。"""
+    return os.path.splitext(os.path.basename(src.rstrip("\\/")))[0] if os.path.isfile(src) \
         else os.path.basename(src.rstrip("\\/"))
-    out_dir = os.path.join(OUT_ROOT, f"{ts}_{base}_{tag}")
+
+
+def begin_task(src, tag):
+    """创建一个任务文件夹 <时间戳>_<输入名>_<标签>,返回其根路径。
+
+    级联任务的所有步骤共享同一个根:入口脚本(级联的最后一步)先建,
+    前置步骤把 task_root 传下来复用;单步任务只调用一次,等价旧版 make_out_dir。
+    """
+    ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+    out_dir = os.path.join(OUT_ROOT, f"{ts}_{_task_base_name(src)}_{tag}")
     os.makedirs(out_dir, exist_ok=True)
     return out_dir
 
 
-def export_mp3(out_dir):
-    mp3_dir = os.path.join(out_dir, "mp3_试听")
+def step_dir(task_root, n):
+    """任务文件夹里第 n 步的子目录 step1/ step2/…,该步交付产物放这里。"""
+    d = os.path.join(task_root, f"step{n}")
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def task_stem_dirs(task_root):
+    """任务文件夹里所有放交付 wav 的目录:根部(旧版)+ 各 stepN 子目录。
+
+    模型内部目录(step1_kimft/ 这类带后缀的)不匹配 stepN,不会混进来。
+    """
+    dirs = [task_root]
+    try:
+        entries = sorted(os.listdir(task_root))
+    except OSError:
+        return dirs
+    for e in entries:
+        if re.fullmatch(r"step\d+", e) and os.path.isdir(os.path.join(task_root, e)):
+            dirs.append(os.path.join(task_root, e))
+    return dirs
+
+
+def export_mp3(task_root):
+    """任务文件夹全部步骤的交付 wav 各转一份 mp3,平铺在 mp3_试听/。
+
+    stepN 里的文件转出来带 stepN 前缀防同名;旧版根部 wav 用原名。
+    """
+    mp3_dir = os.path.join(task_root, "mp3_试听")
     os.makedirs(mp3_dir, exist_ok=True)
-    for f in sorted(glob.glob(os.path.join(out_dir, "*.wav"))):
-        to_mp3(f, os.path.join(mp3_dir, os.path.splitext(os.path.basename(f))[0] + ".mp3"))
+    for d in task_stem_dirs(task_root):
+        tag = "" if d == task_root else os.path.basename(d) + "_"
+        for f in sorted(glob.glob(os.path.join(d, "*.wav"))):
+            base = os.path.basename(f)
+            if base.startswith("_"):
+                continue
+            to_mp3(f, os.path.join(mp3_dir, tag + os.path.splitext(base)[0] + ".mp3"))
     return mp3_dir
+
+
+def list_deliverables(task_root):
+    """任务完成时的产物清单(日志用):按目录列出非 _ 开头的 wav。"""
+    lines = []
+    for d in task_stem_dirs(task_root):
+        try:
+            names = sorted(os.listdir(d))
+        except OSError:
+            continue
+        wavs = [n for n in names if n.endswith(".wav") and not n.startswith("_")]
+        if not wavs:
+            continue
+        head = "  " + os.path.basename(d) + "/" if d != task_root else "  ./"
+        lines.append(head)
+        lines.extend("    " + n for n in wavs)
+    return lines
 
 
 def list_dir_input(path):
@@ -386,25 +449,14 @@ def add_common_args(parser):
     parser.add_argument("--out", default=None, help="输出根目录(默认 <项目>/分离输出)")
     parser.add_argument("--bigshifts", type=int, default=BIGSHIFTS,
                         help=f"循环平移平均次数,默认 {BIGSHIFTS}")
-    parser.add_argument("--parallel", type=int, default=PARALLEL,
-                        help=f"并行进程数,默认 {PARALLEL}")
     parser.add_argument("--no-mp3", action="store_true", help="不导出 mp3 试听")
-    parser.add_argument("--no-ensemble", action="store_true", help="不做多模型融合")
-    parser.add_argument("--fuse", nargs="+", default=None,
-                        choices=["mag_median_fft", "mag_avg_fft", "median_fft", "avg_fft",
-                                 "median_wave", "avg_wave", "min_fft", "max_fft"],
-                        help="融合算法,可给多个。默认 mag_median_fft mag_avg_fft")
     return parser
 
 
 def apply_common_args(args):
-    global BIGSHIFTS, PARALLEL, OUT_ROOT, FUSE_MODES
+    global BIGSHIFTS, OUT_ROOT
     if args.bigshifts and args.bigshifts > 0:
         BIGSHIFTS = args.bigshifts
-    if args.parallel and args.parallel > 0:
-        PARALLEL = args.parallel
-    if getattr(args, "fuse", None):
-        FUSE_MODES = tuple(args.fuse)
     if args.out:
         OUT_ROOT = os.path.abspath(args.out)
         os.makedirs(OUT_ROOT, exist_ok=True)

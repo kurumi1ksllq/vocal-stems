@@ -6,10 +6,10 @@
 
 `svc/svc_common.py` 只用两处 ffmpeg，**不再回退到开发机硬编码路径或 PATH**：
 
-| 场景 | 期望位置 |
-|---|---|
+| 场景   | 期望位置                                      |
+| ------ | --------------------------------------------- |
 | 打包后 | `<安装目录>/resources/runtime/bin/ffmpeg.exe` |
-| 开发态 | `<仓库>/tools/ffmpeg/ffmpeg.exe` |
+| 开发态 | `<仓库>/tools/ffmpeg/ffmpeg.exe`              |
 
 找不到就抛带完整路径的错，而不是 `WinError 2`，也不会静默用上系统里版本不明的 ffmpeg。
 

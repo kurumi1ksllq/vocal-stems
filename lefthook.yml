@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: LicenseRef-PolyForm-Strict-1.0.0
+# Lefthook —— 针对仓库根的前端代码（2026-11 起 web/ 已提升为根）
+#
+# 提交前只跑 staged 文件的 biome 修复 + 类型检查（快，几秒）。
+# 全量检查（biome ci + 三包 typecheck + vitest）留给 push 前和 CI。
+#
+# 注意：Python 侧（svc/ models/ utils/）没有自动化测试，钩子不碰它。
+
+pre-commit:
+  parallel: false
+  jobs:
+    - name: biome
+      root: "."
+      glob: "*.{ts,tsx,js,jsx,mjs,cjs,json,jsonc,css}"
+      run: pnpm exec biome check --write --staged --no-errors-on-unmatched
+
+    - name: typecheck
+      root: "."
+      glob: "*.{ts,tsx}"
+      run: pnpm typecheck
+
+pre-push:
+  parallel: false
+  jobs:
+    - name: verify
+      root: "."
+      run: pnpm verify
+
+    - name: unit tests
+      root: "."
+      run: pnpm test

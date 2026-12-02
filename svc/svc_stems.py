@@ -6,19 +6,30 @@
 # 完整条款见仓库根目录 LICENSE。本文件为原创, 不受上游 MIT 约束。
 
 """
-svc_stems.py — ① 去伴奏(vocals / instrumental 分离)
+svc_stems.py — ① 分轨(可选:只出人声 / 出指定乐器轨)
 
-3 个 vocal 模型并行跑,各自出「人声(含和声)」+「伴奏」,再融合成一份。
-输出目录(<项目>/分离输出/<时间戳>_<文件名>_去伴奏/):
-    01_人声_含和声_<模型>.wav     每个模型一份
-    01_伴奏_<模型>.wav
-    01_人声_含和声_融合N模型_avg_fft.wav / _median_fft.wav
-    01_伴奏_融合N模型_avg_fft.wav / _median_fft.wav
-    mp3_试听/
+模型路由由「选中了哪些轨」决定,不是两个脚本:
+
+    只勾「人声」           → 单轨模型 Kim-FT(mel_band_roformer)
+                             最快、人声最准,顺便给出伴奏(= 原曲 - 人声)
+    勾了任意一条乐器轨     → 多轨模型 BS-Roformer SW(bs_roformer, num_stems=6)
+                             一次出全六轨,再挑出勾中的那几条
+
+不用「人声走 A、乐器走 B」的混合方案:两条轨来自不同模型时相位和残差都对不齐,
+拼不回原曲。一套模型出全家,才谈得上叠加还原。
 
 用法:
-    python svc_stems.py <音频文件或目录> [--bigshifts 1] [--parallel 2]
-                        [--out 输出根目录] [--no-ensemble] [--no-mp3]
+    python svc_stems.py 整曲.wav                        # 默认只出人声 + 伴奏
+    python svc_stems.py 整曲.wav --stems vocals         # 同上
+    python svc_stems.py 整曲.wav --stems drums,bass     # 走多轨模型,只交这两条
+    python svc_stems.py 整曲.wav --stems vocals,guitar  # 多轨模型,人声+伴奏+吉他
+
+输出目录(<项目>/分离输出/<时间戳>_<文件名>_分轨/):
+    step1/01_人声_<模型>.wav        勾了人声才有
+    step1/01_伴奏_<模型>.wav        勾了人声才顺带给出(原曲 - 人声)
+    step1/01_鼓_<模型>.wav          勾了鼓才有
+    step1/01_贝斯 / 01_吉他 / 01_钢琴 / 01_其他乐器_<模型>.wav
+    mp3_试听/
 """
 import argparse
 import os
@@ -32,73 +43,128 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import svc_common as C
 
 # (model_type, config, ckpt, 子目录, 短名)
-# 2026-11-14: 从 3 模型砍到 2。去掉的是 viperx ep3005 —— 它 251.9M 参数、
-# num_overlap=4, 单独就吃掉 62% 的耗时(306s 素材实测 134.8s vs 47.1/35.5s),
-# 而三个模型输出彼此相关性 0.997+, 2 模型融合与 3 模型融合只差 3.2%。
-# 现在总耗时约 82s, 显存峰值从 ~5.9GB 降到 ~4.0GB。
-STEPS = [
-    ("mel_band_roformer", "config_melband_kj.yaml",
-     "model_melband_kj_fp16.ckpt", "step1_kj", "kj"),
-    ("mel_band_roformer", "config_mel_band_roformer_vocals_gabox.yaml",
-     "mel_band_roformer_vocals_gabox_fp16.ckpt", "step1_gabox_vocals", "gabox_vocals"),
+#
+# 2026-11-17: 两套模型,按选中的轨路由,各自只跑**一个**模型。
+#   单轨 Kim-FT(unwa): Multisong vocals SDR 11.06, 228.2M 参数。
+#   多轨 BS-Roformer SW: 六轨一次出全,vocals 11.30 / drums 14.11 / bass 14.62。
+# 没有并联、没有融合。一套模型出一份结果 —— 融合是给同架构多模型准备的,
+# 现在两套都只有一条,留着那套逻辑只会多跑一遍 MATLAB 式的对齐与 STFT。
+VOCAL_STEPS = [
+    ("mel_band_roformer", "config_mel_band_roformer_kimft.yaml",
+     "kimmel_unwa_ft2.ckpt", "step1_kimft", "kimft"),
 ]
 
+MULTI_STEPS = [
+    ("bs_roformer", "config_bs_roformer_sw6.yaml",
+     "BS-Rofo-SW-Fixed.ckpt", "step1_sw6", "sw6"),
+]
 
-def build_steps():
-    out = []
-    for model_type, cfg, ckpt, sub, short in STEPS:
-        out.append(dict(model_type=model_type, cfg=cfg, ckpt=ckpt,
-                        sub=sub, short=short, need=("vocals", "instrumental")))
-    return out
+# 多轨模型一次吐出的全部轨(顺序无关,need 只用来校验齐不齐)
+# instrumental 不在这六轨里,但 inference.py 的 --extract_instrumental 会额外
+# 补一条 原曲 - vocals,所以也收进来 —— 勾了人声就要顺带给伴奏。
+MULTI_STEM_KEYS = ("vocals", "drums", "bass", "guitar", "piano", "other", "instrumental")
+
+# 兼容旧引用: 级联脚本曾用 len(svc_stems.STEPS)
+STEPS = VOCAL_STEPS
 
 
-def process_one(src, args):
+def build_steps(steps, need):
+    return [dict(model_type=m, cfg=c, ckpt=k, sub=s, short=sh, need=need)
+            for m, c, k, s, sh in steps]
+
+
+def plan(selected):
+    """按选中的轨决定跑哪套模型,返回 (steps, need, is_multi)。"""
+    if C.needs_multi(selected):
+        return (build_steps(MULTI_STEPS, MULTI_STEM_KEYS), MULTI_STEM_KEYS, True)
+    return (build_steps(VOCAL_STEPS, ("vocals", "instrumental")),
+            ("vocals", "instrumental"), False)
+
+
+def process_one(src, args, task_root=None):
+    """跑一次分轨。
+
+    task_root 为空时自己建一个单步任务文件夹(只有 step1);
+    级联调用方传入已有任务根,产物进它的 step1/。
+    返回任务根路径。
+    """
+    selected = C.parse_stems(getattr(args, "stems", None))
+    steps, need, is_multi = plan(selected)
+
+    if task_root is None:
+        task_root = C.begin_task(src, "分轨")
+    s1 = C.step_dir(task_root, 1)
+
     name = os.path.basename(src)
-    C.say(f"\n{'=' * 60}\n[去伴奏] {name}")
-    out_dir = C.make_out_dir(src, "去伴奏")
-    C.say(f"输出目录: {out_dir}\n")
+    C.say(f"\n{'=' * 60}\n[分轨] {name}")
+    C.say(f"  选中: {'、'.join(C.stem_label(k) for k in selected)}  →  "
+          f"{'多轨模型' if is_multi else '单轨模型'}({len(steps)} 个)")
+    C.say(f"任务目录: {task_root}\n")
 
-    prep = os.path.join(out_dir, "_prep_input.wav")
+    prep = os.path.join(s1, "_prep_input.wav")
     C.say("[1/3] 输入响度规范化…")
     C.prepare_input(src, prep)
 
-    C.say(f"[2/3] vocals/伴奏 分离 × {len(STEPS)} 模型(并行 {C.PARALLEL})…")
-    res = C.run_inference_parallel(build_steps(), prep, out_dir)
+    C.say(f"[2/3] 分离 × {len(steps)} 模型…")
+    res = C.run_inference(steps, prep, s1)
 
-    vocal_files, inst_files = {}, {}
-    for short, stems in res.items():
-        v = os.path.join(out_dir, f"01_人声_含和声_{short}.wav")
-        i = os.path.join(out_dir, f"01_伴奏_{short}.wav")
-        shutil.copy2(stems["vocals"], v)
-        shutil.copy2(stems["instrumental"], i)
-        vocal_files[short] = v
-        inst_files[short] = i
+    # 同一轨可能来自多个模型(以后加模型时),按轨聚合
+    per_stem = {}
+    for step in steps:
+        short = step["short"]
+        for key, path in res[short].items():
+            if key in need:
+                per_stem.setdefault(key, {})[short] = path
 
-    C.say("[3/3] 融合…")
-    if not args.no_ensemble:
-        C.ensemble_files(out_dir, vocal_files, "01_人声_含和声")
-        C.ensemble_files(out_dir, inst_files, "01_伴奏")
-    else:
-        C.say("  已跳过融合(--no-ensemble)")
+    # 只归档「勾中的」+ 人声的伴奏伴生。
+    # 多轨模型一次算全六轨,但没勾的那几条不该塞进用户目录 ——
+    # 五条没要求的轨既碍事又占磁盘,而且容易让人以为是自己要的。
+    want = list(selected)
+    if "vocals" in want and "instrumental" not in want:
+        want.append("instrumental")
+
+    C.say("[3/3] 归档交付轨 → step1/…")
+    made = {}
+    for key in want:
+        sources = per_stem.get(key)
+        if not sources:
+            C.say(f"  [警告] 模型没有产出「{C.stem_label(key)}」,跳过")
+            continue
+        files = {}
+        for short, path in sources.items():
+            dst = C.stem_filename(s1, key, short)
+            shutil.copy2(path, dst)
+            files[short] = dst
+        made[key] = files
+
+    if not made:
+        raise RuntimeError("没有任何选中的轨可以交付")
 
     if not args.no_mp3:
-        mp3_dir = C.export_mp3(out_dir)
+        mp3_dir = C.export_mp3(task_root)
         C.say(f"试听 mp3: {mp3_dir}")
 
-    C.say(f"\n完成 → {out_dir}")
-    for f in sorted(os.listdir(out_dir)):
-        if f.endswith(".wav") and not f.startswith("_"):
-            C.say("  " + f)
-    return out_dir
+    C.say(f"\n完成 → {task_root}")
+    for line in C.list_deliverables(task_root):
+        C.say(line)
+    return task_root
 
 
 def main():
     C.setup_stdout()
-    p = argparse.ArgumentParser(description="去伴奏:分离人声(含和声)与伴奏")
+    p = argparse.ArgumentParser(
+        description="分轨:只选人声走单轨模型,选了乐器轨走多轨模型")
     p.add_argument("input", help="音频文件或目录")
+    p.add_argument("--stems", default=None,
+                   help="要分离的轨,逗号分隔。可选: "
+                        + ", ".join(C.STEM_KEYS)
+                        + "。默认 vocals(只出人声,顺带给伴奏)")
     C.add_common_args(p)
     args = p.parse_args()
     C.apply_common_args(args)
+
+    # 参数错误要在开跑第一个文件之前就炸,别跑完一首才发现拼错
+    C.parse_stems(args.stems)
 
     for src in C.list_dir_input(os.path.abspath(args.input)):
         try:
