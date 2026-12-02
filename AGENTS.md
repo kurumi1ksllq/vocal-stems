@@ -109,16 +109,10 @@ MelBand RoFormer Kim-FT(unwa)。取舍理由、验证结果、配置陷阱、淘
 - 输出目录 `<项目>/分离输出/<时间戳>_<文件名>_<标签>/`，交付 wav 在 `step1/`、`step2/`… 子目录里（级联一步一个 stepN，单步只有 step1）+ `mp3_试听/` 子目录（全步骤各一份 mp3，stepN 里的带 `stepN_` 前缀）。以 `_` 开头的中间文件（`_prep_input.wav`、`_in/`、`_in_vocals/`）与 `stepN/` 里的模型内部目录（`step1_kimft/` 等）不算交付物。
 - 单文件失败只打印 `[失败]`，不中断目录里的其他文件，退出码仍为 0。批量跑完要看日志里的 `[失败]` 行。
 
-### 拖拽 bat
+### 拖拽 bat（已删除）
 
-都在 [`拖拽启动/`](拖拽启动/) 目录：`svc_去伴奏_拖拽.bat` / `svc_去和声_拖拽.bat` / `svc_去混响_拖拽.bat` / `分离干声_单模型_拖拽.bat`。
-
-因为挪进了一层子目录，`ROOT` 不再是 `%~dp0` 而是 `%~dp0..\`（指向仓库根）。除这一行外其余约定不变：
-
-- **脚本路径必须带 `svc\`**：`"%ROOT%svc\svc_stems.py"`。历史上这里写的是 `"%ROOT%svc_stems.py"`，脚本搬进 `svc/` 后一直指向不存在的文件（报 `can't open file ...\svc_stems.py`）。只有 `分离干声_单模型_拖拽.bat` 调 `inference.py`，它仍在根目录，路径不带前缀。
-- 编码 **GBK**（`.gitattributes` 规定 `*.bat` 必须 CRLF）。用 UTF-8 重写会让 cmd 里中文全变乱码。
-- 第二行必须是 `chcp 936 >nul`。不钉代码页时，`%~dp0` + 中文字面量（如 `%ROOT%分离输出`）在非 936 控制台下会被展开成 U+FFFD 替换符，直接建出 `�������` 这种垃圾目录。
-- 改完用 `cmd /c "(echo.) | 脚本.bat 某个音频"` 验证（`echo.` 用来喂掉末尾的 `pause`），确认输出目录名是正常中文、里面没有 U+FFFD。
+`拖拽启动/*.bat` 已随 2026-11 目录搬迁整体删除（桌面版 App 取代了拖拽入口）。
+`.gitattributes` 的 `*.bat` CRLF 规则与 GBK/chcp 约定仅在未来重做拖拽入口时相关。
 
 ## 4. 设计上的硬约束（改前必读）
 
@@ -183,14 +177,14 @@ MelBand RoFormer Kim-FT(unwa)。取舍理由、验证结果、配置陷阱、淘
 
 `ensemble.py` 的 `--type` 在 CLI 里没有 `choices` 限制，传错值会一路跑到 `average_waveforms` 返回 `None`。
 
-## 6. Web 桌面版（`web/`）
+## 6. 桌面版（`apps/` + `packages/`，2026-11 已从 `web/` 提升到仓库根）
 
 pnpm monorepo，**不实现任何分离逻辑**，只是编排与展示：
 
 ```
-web/apps/desktop      主进程 + preload + 渲染进程
-web/packages/shared   Hono 路由 + Drizzle schema + IPC 契约（类型来源）
-web/packages/ui       shadcn 组件
+apps/desktop          主进程 + preload + 渲染进程
+packages/shared       Hono 路由 + Drizzle schema + IPC 契约（类型来源）
+packages/ui           shadcn 组件
 ```
 
 数据流：`window.vs.rpc()`（preload）→ `ipcMain.handle('vs:rpc')` → Hono
@@ -210,13 +204,14 @@ web/packages/ui       shadcn 组件
    `AppData/Roaming/@vs/desktop`（包名带 scope 和斜杠）。
 
 其余（命令、目录职责、启动链路、数据流细节、踩过的坑表、Biome 规范、
-pnpm-workspace 的 allowBuilds 白名单）都在 **[`web/README.md`](web/README.md)**，
+pnpm-workspace 的 allowBuilds 白名单）都在 **[`README.md`](README.md)**，
 不在这里重复。改前端前先读那份。
 
 ## 7. 测试与验证
 
-**Python 侧没有自动化测试**（`tests/` 已随训练框架删除）。
-**前端有**：`web/` 下 34 个 vitest 用例 + 8 个 Playwright E2E。
+**Python 侧没有 pytest**，但有一个不占 GPU 的结构集成测试：`tools/test-output-layout.py`
+（假推理引擎驱动级联，验收 stepN 结构与 mp3 组织）。
+**前端有**：仓库根 43 个 vitest 用例 + 8 个 Playwright E2E。
 
 ### Python / 三件套
 
@@ -228,16 +223,16 @@ pnpm-workspace 的 allowBuilds 白名单）都在 **[`web/README.md`](web/README
 3. 依赖完整性：`.venv/Scripts/python.exe -X utf8 tools/audit-imports.py`
    —— 输出「requirements.txt 需要 N 个第三方包」，与本机 site-packages 对得上才算过
 4. 布局一致性：`node tools/check-layout.mjs`
-5. 真跑（**只在用户明确要求时**）：`test_input/When_You_Wish_Upon_a_Star.mp3`，
+5. 结构集成测试（不占 GPU）：`.venv/Scripts/python.exe -X utf8 tools/test-output-layout.py`
+6. 真跑（**只在用户明确要求时**）：`test_input/When_You_Wish_Upon_a_Star.mp3`，
    `collect_inference` 会校验 `need`，缺 stem 抛 `RuntimeError`
-6. 融合（**手动工具，svc 已不再调用**）：`ensemble.py --files a.wav b.wav --type mag_median_fft --output out.wav`
+7. 融合（**手动工具，svc 已不再调用**）：`ensemble.py --files a.wav b.wav --type mag_median_fft --output out.wav`
 
 ### 前端 / 桌面
 
 ```bash
-cd web
 pnpm verify   # biome ci + 三包 tsc --noEmit
-pnpm test     # vitest：路由契约 24 个 + sidecar 进程 10 个
+pnpm test     # vitest：路由契约 + sidecar 进程 + 产物扫描
 pnpm e2e      # Playwright：6 个快检（起真 Electron，验窗口/preload/RPC）
 VS_E2E_REAL_JOB=1 pnpm e2e   # 加 2 个真实推理用例（约 2 分钟）
 ```

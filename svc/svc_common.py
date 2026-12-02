@@ -390,7 +390,8 @@ def task_stem_dirs(task_root):
     dirs = [task_root]
     try:
         entries = sorted(os.listdir(task_root))
-    except OSError:
+    except OSError as e:
+        say(f"  [警告] 任务目录不可读,只按根部找产物: {e}")
         return dirs
     for e in entries:
         if re.fullmatch(r"step\d+", e) and os.path.isdir(os.path.join(task_root, e)):
@@ -421,7 +422,8 @@ def list_deliverables(task_root):
     for d in task_stem_dirs(task_root):
         try:
             names = sorted(os.listdir(d))
-        except OSError:
+        except OSError as e:
+            say(f"  [警告] 产物目录不可读,跳过: {os.path.basename(d)} ({e})")
             continue
         wavs = [n for n in names if n.endswith(".wav") and not n.startswith("_")]
         if not wavs:

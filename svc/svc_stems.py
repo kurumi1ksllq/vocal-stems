@@ -84,14 +84,15 @@ def plan(selected):
 def process_one(src, args, task_root=None):
     """跑一次分轨。
 
-    task_root 为空时自己建一个单步任务文件夹(只有 step1);
-    级联调用方传入已有任务根,产物进它的 step1/。
+    task_root 为空时自己建一个单步任务文件夹(只有 step1)并收尾(导 mp3);
+    级联调用方传入已有任务根,产物进它的 step1/,mp3 交给级联入口统一导。
     返回任务根路径。
     """
     selected = C.parse_stems(getattr(args, "stems", None))
     steps, need, is_multi = plan(selected)
 
-    if task_root is None:
+    standalone = task_root is None
+    if standalone:
         task_root = C.begin_task(src, "分轨")
     s1 = C.step_dir(task_root, 1)
 
@@ -140,7 +141,7 @@ def process_one(src, args, task_root=None):
     if not made:
         raise RuntimeError("没有任何选中的轨可以交付")
 
-    if not args.no_mp3:
+    if standalone and not args.no_mp3:
         mp3_dir = C.export_mp3(task_root)
         C.say(f"试听 mp3: {mp3_dir}")
 

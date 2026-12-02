@@ -20,12 +20,11 @@ svc_dereverb.py — ③ 去混响(noreverb / reverb)
     python svc_dereverb.py 整曲.mp3 --from-karaoke     分轨 → 去和声取纯主唱 → 去混响
 
 输出目录(<项目>/分离输出/<时间戳>_<文件名>_去混响/):
-    --from-vocals / --from-karaoke 级联时:
-        step1/01_人声_<模型>.wav      前置分轨产物
-        step2/02_纯主唱_<模型>.wav    --from-karaoke 才有(前置去和声产物)
-        step3/03_去混响_<文件名>.wav   (= noreverb)
-        step3/03_混响成分_<文件名>.wav (= reverb)
-    直接给人声时全部进 step1/
+    stepN 子目录里的交付文件号 = 任务内步骤号:
+        --from-vocals 级联: step1/01_人声_*.wav, step2/02_去混响_*.wav + 02_混响成分_*.wav
+        --from-karaoke 级联: step1/01_人声_*.wav, step2/02_纯主唱_*.wav,
+                            step3/03_去混响_*.wav + 03_混响成分_*.wav
+        直接给人声: step1/01_去混响_*.wav + 01_混响成分_*.wav
     mp3_试听/
 
 用法:
@@ -92,10 +91,7 @@ def run_dereverb(src, args, task_root=None, stem_step=1):
     sf.write(wet, reverb, sr, subtype="FLOAT")
     C.say(f"  混响成分 → step{stem_step}/{os.path.basename(wet)}")
 
-    if not args.no_mp3:
-        mp3_dir = C.export_mp3(task_root)
-        C.say(f"试听 mp3: {mp3_dir}")
-
+    # mp3 导出由调用方(main/级联入口)在收尾统一做;这里不导
     C.say(f"\n完成 → {task_root}")
     for line in C.list_deliverables(task_root):
         C.say(line)
@@ -170,7 +166,9 @@ def main():
                 target, dereverb_step = vocals_for(src, mode, args, task_root, 1)
                 run_dereverb(target, args, task_root=task_root, stem_step=dereverb_step)
             else:
-                run_dereverb(src, args)
+                task_root = run_dereverb(src, args)
+            if not args.no_mp3:
+                C.say(f"试听 mp3: {C.export_mp3(task_root)}")
         except Exception as e:
             C.say(f"  [失败] {os.path.basename(src)}: {e}")
     return 0

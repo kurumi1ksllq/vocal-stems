@@ -70,22 +70,31 @@ describe('scanStems', () => {
     const dir = makeDir('cascade')
     touch(path.join(dir, 'step1', '01_人声_kimft.wav'))
     touch(path.join(dir, 'step1', '01_伴奏_kimft.wav'))
-    touch(path.join(dir, 'step2', '03_去混响_song.wav'))
-    touch(path.join(dir, 'step2', '03_混响成分_song.wav'))
-    touch(path.join(dir, 'mp3_试听', '01_人声_kimft.mp3'))
+    touch(path.join(dir, 'step2', '02_去混响_song.wav'))
+    touch(path.join(dir, 'step2', '02_混响成分_song.wav'))
+    touch(path.join(dir, 'mp3_试听', 'step1_01_人声_kimft.mp3'))
 
     const stems = scanStems(dir)
     expect(stems.map((s) => s.name).sort()).toEqual([
       '01_人声_kimft.wav',
       '01_伴奏_kimft.wav',
-      '03_去混响_song.wav',
-      '03_混响成分_song.wav',
+      '02_去混响_song.wav',
+      '02_混响成分_song.wav',
     ])
     const vocal = stems.find((s) => s.name === '01_人声_kimft.wav')
     expect(vocal?.mp3Url).not.toBeNull()
-    const dry = stems.find((s) => s.name === '03_去混响_song.wav')
+    const dry = stems.find((s) => s.name === '02_去混响_song.wav')
     expect(dry?.kind).toBe('dereverb')
     expect(dry?.mp3Url).toBeNull()
+  })
+
+  it('单步去混响:step1 里的 01_ 前缀产物分类正确', () => {
+    const dir = makeDir('single')
+    touch(path.join(dir, 'step1', '01_去混响_song.wav'))
+    touch(path.join(dir, 'step1', '01_混响成分_song.wav'))
+
+    const stems = scanStems(dir)
+    expect(stems.map((s) => s.kind).sort()).toEqual(['dereverb', 'reverb'])
   })
 
   it('stepN 里的内部目录与中间文件不算交付物', () => {

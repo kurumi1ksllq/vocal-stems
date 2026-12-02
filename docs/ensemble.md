@@ -1,13 +1,14 @@
 <!-- SPDX-License-Identifier: LicenseRef-PolyForm-Strict-1.0.0 -->
 ### Ensemble usage
 
-`ensemble.py` 把多个模型/算法的输出融合成一路。三件套内部的融合也走它
-（`svc_common.run_ensemble`），所以这里的 `--type` 选哪个会直接影响成品听感。
+`ensemble.py` 把多个模型/算法的输出融合成一路。**2026-11-17 起三件套
+(svc_stems/svc_karaoke/svc_dereverb) 每个任务只跑一个模型，已不再调用
+ensemble.py**——本工具保留为独立手动工具，用于自己拿两份 wav 做融合实验。
 
 参数：
 
 * `--files` - 要融合的音频文件（≥2 个）
-* `--type` - 融合算法，见下表。默认 `avg_wave`；**三件套内部默认是 `mag_median_fft`**
+* `--type` - 融合算法，见下表。默认 `avg_wave`
 * `--weights` - 各文件的权重，个数必须与 `--files` 相同
 * `--output` - 输出 wav 路径（默认 `res.wav`）
 
@@ -51,10 +52,10 @@
 
 把幅度和相位拆开处理：幅度取统计量，相位取幅度最大那一路。
 
-* `mag_median_fft` - 幅度取中位，相位取幅度最大那一路。**三件套默认值**
+* `mag_median_fft` - 幅度取中位，相位取幅度最大那一路
 * `mag_avg_fft` - 幅度加权平均，相位取幅度最大那一路
 
-这两种是 `svc_common.FUSE_MODES` 的默认组合（`("mag_median_fft", "mag_avg_fft")`），
+这两个算法是本地新增（曾用于已删除的三件套融合链路，现为 ensemble.py 独有），
 新增它们时旧的 8 种行为完全没动，所以 `ensemble.py` 向后兼容。
 
 ### 选型建议

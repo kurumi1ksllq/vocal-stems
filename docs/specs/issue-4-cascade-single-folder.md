@@ -12,7 +12,7 @@
 临时编号(`6c8d6ca4513c_分轨`),用户按歌名找不到,误以为第一步结果丢了。
 诊断结论(2026-12-02):文件都在,只是散在两个目录且命名不可读。
 
-## 输出结构(定稿)
+## 输出结构(定稿,2026-12-02 review 后修订)
 
 ```
 分离输出/<ts>_<歌名>_<最后一步标签>/
@@ -22,9 +22,14 @@
 └── stepN/        ← 内部目录:模型原始输出(_prep_input.wav, step1_kimft/ 等)
 ```
 
-- stepN 里的交付 wav 保留现有命名(01_人声_kimft.wav、03_去混响_x.wav…),
-  classify() 的正则按 basename 匹配,不受层级影响。
+- **交付文件号 = 任务内步骤号**(变更点,原定稿「保留现有命名」作废):
+  stepN 里的交付文件前缀为 `0N_`,级联时恰好回到 01/02/03 历史命名,
+  单步时统一 01_(去混响单步产出 01_去混响_*.wav)。
+  理由:「文件夹号=文件号」零歧义,与用户对 stepN 的直觉一致;
+  classify()/pick_stem() 按标签匹配,不受前缀影响,已实测。
 - mp3_试听 放任务文件夹根部(一处试听所有步骤);文件名加 stepN 前缀防同名。
+- mp3 导出收敛到入口最后一步统一做;前置步骤不导(级联中途失败不会留下
+  半套 mp3)。单步任务在入口收尾时导。
 - 内部中间目录(_prep_input.wav、step1_kimft/、_in/)进对应 stepN/ 内部,
   以 `_` 开头或与交付命名共存;scanStems 只收 .wav 且排除 `_` 开头——
   stepN 子目录本身不带 `_` 前缀,内部模型目录递归时排除。
@@ -52,18 +57,28 @@
 ## 验收
 
 1. `svc_dereverb.py 整曲.mp3 --from-vocals` 产生单一目录:
-   step1/01_人声_kimft.wav + 01_伴奏_kimft.wav,step2/03_去混响_*.wav + 03_混响成分_*.wav
+   step1/01_人声_kimft.wav + 01_伴奏_kimft.wav,step2/02_去混响_*.wav + 02_混响成分_*.wav
 2. `svc_karaoke.py 整曲.mp3 --from-mix` 产生单一目录:
    step1/01_人声_kimft.wav,step2/02_纯主唱_anvuew.wav + 02_和声_anvuew.wav
-3. 单步 `svc_stems.py x.wav` 只有 step1/(01_人声 + 01_伴奏)
-4. mp3_试听 含 step1_01_人声_kimft.mp3 等全步骤试听
+3. 单步 `svc_stems.py x.wav` 只有 step1/(01_人声 + 01_伴奏);单步去混响/去和声同理(step1 + 01_ 前缀)
+4. mp3_试听 含 step1_01_人声_kimft.mp3 等全步骤试听;级联中途失败不产生半套 mp3
 5. 桌面端 scanStems 能从 stepN 子目录读出文件;旧平铺目录仍可读
 6. `pnpm verify`、`pnpm test` 全绿
 
 ## 裁剪
 
-无。standard 档,走完整流程(TDD + 双轴 review)。
+- 无 CI workflow(仓库没有 .github/workflows),验收 6 以本地 pnpm verify/test 代替;
+  按 FLOW「无 CI」条款本应自动补最小 workflow,但本 PR 打包搬迁时已有独立决定,
+  不在本 issue 范围内新增,PR 描述已点明。
 
 ## 变更点
 
-(无)
+1. **交付文件号 = 任务内步骤号**(替代原定稿「保留现有命名」):
+   review 发现原定稿与实现(0N_ 前缀)冲突;裁决保留实现——文件夹号与文件号一致
+   零歧义,且级联时自然回到历史 01/02/03 命名。spec §输出结构与验收 1/3 已同步。
+2. **mp3 导出收敛到入口最后一步**:review 指出前置步骤各自导出会在级联中途失败时
+   留下半套 mp3;已改为入口统一导出,验收 4 补充该语义。
+3. **review 修复**(2026-12-02 双轴):findOutputDir 由「jobId 过滤(实为巧合)」改为
+   「jobId=uploadId 代码保证」;normalizeStems 未知 key 改抛错(与 parse_stems 同语义);
+   task_stem_dirs/list_deliverables 的 OSError 加警告行;假引擎集成测试正式入库
+   tools/test-output-layout.py。

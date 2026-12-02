@@ -76,12 +76,19 @@ const ALLOWED: Record<string, string[]> = {
  */
 const STEM_KEYS = ['vocals', 'drums', 'bass', 'guitar', 'piano', 'other'] as const
 
+/**
+ * 与 svc_common.parse_stems 同语义：未知 key 直接抛错，不静默丢弃。
+ * 静默丢弃会让用户以为分了六轨、实际少了几条，却没有任何报错。
+ */
 function normalizeStems(raw: unknown): string[] {
   if (!Array.isArray(raw)) return []
   const picked = new Set<string>()
   for (const v of raw) {
     const k = String(v).trim()
-    if (STEM_KEYS.includes(k as (typeof STEM_KEYS)[number])) picked.add(k)
+    if (!STEM_KEYS.includes(k as (typeof STEM_KEYS)[number])) {
+      throw new Error(`未知的分轨: ${k}（可选: ${STEM_KEYS.join(', ')}）`)
+    }
+    picked.add(k)
   }
   return STEM_KEYS.filter((k) => picked.has(k))
 }
@@ -242,7 +249,10 @@ export function createJobRunner(deps: JobRunnerDeps): SidecarApi {
     const inputPath = resolveInside(path.join(uploadsDir, input.inputName), uploadsDir)
     if (!inputPath || !fs.existsSync(inputPath)) throw new Error('输入音频不存在，请重新上传')
 
-    const id = randomBytes(6).toString('hex')
+    // 任务 id 复用上传 id:上传文件名就是 <id><ext>,svc_*.py 用 basename
+    // 建任务文件夹,目录名必含 id —— findOutputDir 按 id 认领就有了代码保证,
+    // 而不是两次独立随机数恰好交集的巧合(2026-12-02 双轴 review 发现)。
+    const id = path.basename(input.inputName, path.extname(input.inputName))
     const row = {
       id,
       mode: input.mode,

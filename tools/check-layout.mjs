@@ -37,7 +37,6 @@ const DEV_ONLY = new Set([
   'test_input',
   'test_output',
   'tools',
-  '拖拽启动',
   '分离输出',
   'LICENSE',
   // 桌面应用前端

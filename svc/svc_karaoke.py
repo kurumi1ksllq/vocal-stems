@@ -18,9 +18,9 @@ Multisong lead SDR 10.23,比原先 anvuew+gabox 双模型融合只低 0.1 档,
     python svc_karaoke.py 整曲.mp3 --from-mix      先跑分轨拿到人声,再自动去和声
 
 输出目录(<项目>/分离输出/<时间戳>_<文件名>_去和声/):
-    step1/01_人声_<模型>.wav          --from-mix 时的前置分轨产物
-    step2/02_纯主唱_<模型>.wav        --from-mix 时去和声在 step2
-    step2/02_和声_<模型>.wav          直接给人声时去和声就是第一步(step1)
+    stepN 子目录里的交付文件号 = 任务内步骤号:
+        --from-mix 级联: step1/01_人声_*.wav, step2/02_纯主唱_*.wav + 02_和声_*.wav
+        直接给人声:      step1/01_纯主唱_*.wav + 01_和声_*.wav
     mp3_试听/
 
 用法:
@@ -58,13 +58,15 @@ def build_steps():
 
 
 def run_karaoke(vocals_path, out_root_hint, args, task_root=None, stem_step=1):
-    """对单个人声文件跑去和声,返回任务根目录。
+    """对单个人声文件跑去和声,返回 (任务根目录, 是否收尾)。
 
-    task_root 传入时复用级联任务文件夹,产物写进它的 stepN;
-    为空时自己建一个单步任务文件夹,本步就是 step1。
+    task_root 为空时自己建单步任务文件夹,本步就是 step1,并负责收尾(导 mp3);
+    级联调用方传入 task_root 与 stem_step=2,收尾交给级联入口 —— mp3 只在
+    所有步骤完成后统一导一遍。
     stem_step 是本步骤在任务里的编号:级联 --from-mix 是 2,单步是 1。
     """
-    if task_root is None:
+    standalone = task_root is None
+    if standalone:
         task_root = C.begin_task(vocals_path, "去和声")
     sn = C.step_dir(task_root, stem_step)
 
@@ -94,11 +96,7 @@ def run_karaoke(vocals_path, out_root_hint, args, task_root=None, stem_step=1):
         C.say(f"  纯主唱 → step{stem_step}/{os.path.basename(lead)}")
         C.say(f"  和声   → step{stem_step}/{os.path.basename(back)}")
 
-    C.say("[收尾] mp3 试听…")
-    if not args.no_mp3:
-        mp3_dir = C.export_mp3(task_root)
-        C.say(f"试听 mp3: {mp3_dir}")
-
+    # mp3 导出由调用方(main/级联入口)在收尾统一做;这里不导
     C.say(f"\n完成 → {task_root}")
     for line in C.list_deliverables(task_root):
         C.say(line)
@@ -143,8 +141,12 @@ def main():
                 task_root = C.begin_task(src, "去和声")
                 vocals = vocals_from_mix(src, args, task_root)
                 run_karaoke(vocals, None, args, task_root=task_root, stem_step=2)
+                if not args.no_mp3:
+                    C.say(f"试听 mp3: {C.export_mp3(task_root)}")
             else:
-                run_karaoke(src, None, args)
+                task_root = run_karaoke(src, None, args)
+                if not args.no_mp3:
+                    C.say(f"试听 mp3: {C.export_mp3(task_root)}")
         except Exception as e:
             C.say(f"  [失败] {os.path.basename(src)}: {e}")
     return 0
