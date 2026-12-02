@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: LicenseRef-PolyForm-Strict-1.0.0
 [project]
 name = "music-source-separation-training"
-description = "Training and inference code for music source separation experiments."
+description = "Inference-only fork of MSST: SVC vocal stem separation (vocals / karaoke / dereverb) + Electron desktop app."
 readme = "README.md"
 requires-python = ">=3.10"
 license = "LicenseRef-PolyForm-Strict-1.0.0"
@@ -12,20 +12,25 @@ authors = [
 ]
 keywords = []
 classifiers = []
+# 2026-11 裁剪：只保留推理链路依赖。清单由 tools/audit-imports.py 静态推导，
+# 与 requirements.txt 保持一致。wxPython / pandas / requests 已移除
+# （wxPython 属 GUI，pandas 只在 bandit 的函数体内延迟 import，requests 无人用）。
 dependencies = [
   "PyYAML",
+  "beartype",
+  "einops",
   "librosa",
   "matplotlib",
   "ml-collections",
   "numpy>=1.24",
   "omegaconf",
-  "pandas",
-  "requests",
+  "packaging",
+  "PoPE-pytorch",
+  "rotary-embedding-torch",
   "soundfile",
   "torch>=2.0.1",
   "torchaudio",
   "tqdm",
-  "wxPython ; platform_python_implementation == 'CPython'"
 ]
 dynamic = ["version"]
 
@@ -35,6 +40,11 @@ Homepage = "https://github.com/ZFTurbo/Music-Source-Separation-Training"
 Issues = "https://github.com/ZFTurbo/Music-Source-Separation-Training/issues"
 Repository = "https://github.com/ZFTurbo/Music-Source-Separation-Training"
 
+# 以下 extras 是**其它模型架构**的可选依赖（apollo / bandit / htdemucs / scnet /
+# segm_models / torchseg / swin_upernet ...）。models/ 下的对应实现代码还在，
+# 所以这些 extras 在语义上仍然有效 —— 但本机没有任何一个对应权重，实际不会启用。
+# train / validation / accelerate / scheduler / stream 这几组属于训练与上游工具链，
+# 2026-11 裁剪后已无代码引用，保留仅为与上游对照；不要用来装主环境。
 [project.optional-dependencies]
 accelerate = ["accelerate", "huggingface-hub>=0.23.0"]
 lora-loralib = ["loralib"]
@@ -132,19 +142,19 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
 include-package-data = true
+# 2026-11 裁剪：训练/验证入口（train*.py、valid*.py）已移除，只保留推理链路。
 py-modules = [
   "ensemble",
-  "inference",
-  "train",
-  "train_accelerate",
-  "train_ddp",
-  "valid",
-  "valid_ddp"
+  "inference"
 ]
-# 本地的干声三件套放在 svc/ 里，作为独立包一起装
-packages = ["svc"]
 
+# 注意：packages 只能二选一 —— 写死列表（packages = [...]）或自动发现
+# （[tool.setuptools.packages.find]）。两者同时出现 TOML 会直接报
+# "Cannot declare ('tool','setuptools','packages','find') twice"。
+# 上游原本就是坏的（packages = ["svc"] 与 find 并存），这里统一走 find。
 [tool.setuptools.packages.find]
 where = ["."]
-include = ["configs*", "gui*", "models*", "scripts*", "utils*"]
+# svc = 本地干声三件套；models/utils = 推理链路依赖的模型实现与工具
+# configs*/gui*/scripts* 已随训练框架删除
+include = ["svc*", "models*", "utils*"]
 namespaces = true

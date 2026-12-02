@@ -106,10 +106,53 @@ _tse/
 *.tmp
 
 # ---------------- 本地新增: 随包分发的二进制 ----------------
-# tools/ffmpeg/ffmpeg.exe 有 195 MB，超过 GitHub 单文件 100 MB 上限，不能入库。
-# 它由 web/scripts/prepare-runtime.mjs 在首次打包时自动下载固定版本到这里，
-# 之后每次打包复用。仓库里只保留这份说明，不保留二进制。
+# tools/ffmpeg/ffmpeg.exe 和 bin/ffmpeg.exe 都是 195 MB，超过 GitHub 单文件
+# 100 MB 上限，不能入库。由 web/scripts/prepare-runtime.mjs 在首次打包时自动
+# 下载固定版本到 tools/ffmpeg/，之后每次打包复用。仓库里只保留说明文件和
+# 指向它的硬链接，不保留第二份二进制。
 # 想用自己编译/指定版本时：设 VS_FFMPEG 指向那个 exe。
 tools/ffmpeg/*.exe
 tools/ffmpeg/*.zip
 tools/ffmpeg/_extract/
+# bin/ 是「打包后 runtime 根」在工作区的镜像（svc_common 的 <MSST>/bin/ffmpeg.exe），
+# 内容是指向 tools/ffmpeg/ffmpeg.exe 的硬链接，不占额外磁盘。
+bin/*.exe
+bin/*.dll
+bin/*.zip
+# ---------------- 桌面应用（pnpm monorepo） ----------------
+# 2026-11 结构重整：原来的 web/ 子目录已提升为仓库根，
+# 这些规则现在都锚定在根上。
+node_modules/
+/story-static/
+*.tsbuildinfo
+*.local
+/.vite/
+
+# 运行时数据：数据库、日志、上传
+/uploads/
+/logs/
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+
+# 打包用的 Python 运行时（pnpm prepare:runtime 生成，约 6.5 GB）
+/runtime/
+# 构建产物：主进程/preload 的 CJS bundle + 渲染进程 dist
+/dist-electron/
+# Electron 打包产物
+/release/
+
+# ---------------- 授权系统（见 docs/licensing.md） ----------------
+# 签卡私钥绝不入库：不进 git、不进网盘，只存 VPS（0400）+ 离线加密备份。
+# 客户端里只允许出现公钥（硬编码在 svc/license_guard.py 与 main/license.ts）。
+license_priv*.pem
+*.pem.enc
+# 生成的卡密明文清单（服务端只存 sha256，明文只在售卖者手上）
+cards-*.txt
+# 签卡工具与本地密钥目录
+/tools/issue-license/
+/secrets/
+# 打包时生成的完整性清单（由 prepare-runtime.mjs 产出，随包分发但不入库）
+/runtime/manifest.json
+.tmp
