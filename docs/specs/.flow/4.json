@@ -1,8 +1,8 @@
 {
   "issue": 4,
   "grade": "standard",
-  "stage": "review",
-  "updatedAt": "2026-12-02T21:52:00+08:00",
+  "stage": "done",
+  "updatedAt": "2026-12-03T02:09:00+08:00",
   "tickets": [
     { "id": 1, "title": "svc_common 提供任务文件夹与 stepN 子目录原语", "state": "done" },
     { "id": 2, "title": "svc_stems/svc_karaoke/svc_dereverb 适配 stepN 结构", "state": "done" },
@@ -10,6 +10,6 @@
     { "id": 4, "title": "CLI 级联/单步/旧目录兼容验证(tools/test-output-layout.py 入库)", "state": "done" }
   ],
   "ci": { "run": 0, "max": 2, "status": "none" },
-  "review": { "state": "running", "axes": 2 },
-  "merge": { "authorized": false }
+  "review": { "state": "done", "axes": 2 },
+  "merge": { "authorized": true }
 }
