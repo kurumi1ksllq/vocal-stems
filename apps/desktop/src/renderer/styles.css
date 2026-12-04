@@ -237,21 +237,36 @@
 }
 
 @layer utilities {
-  /* 玻璃面板。厚度 = 内高光 + 落影，不是靠加深底色。 */
+  /* 玻璃面板 —— 液态玻璃。
+     核心变化：霜化从 blur(30px) 降到 blur(2px)，
+     边缘加四边镜面高光。
+     折射（背面弯折）由 useGlassElements 动态挂 backdrop-filter: url(#…)，
+     这里只提供 CSS 兜底和"厚度"。
+     厚度 = 四边内高光 + 落影，不是靠加深底色。 */
   .glass {
-    background: var(--card);
-    backdrop-filter: var(--glass-blur);
-    -webkit-backdrop-filter: var(--glass-blur);
-    box-shadow: var(--glass-highlight), var(--glass-shadow);
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.02));
+    backdrop-filter: blur(2px) saturate(180%);
+    -webkit-backdrop-filter: blur(2px) saturate(180%);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.62),
+      inset 0 -1px 0 rgba(255, 255, 255, 0.2),
+      inset 1px 0 0 rgba(255, 255, 255, 0.24),
+      inset -1px 0 0 rgba(255, 255, 255, 0.24),
+      var(--glass-shadow);
   }
 
-  /* 更厚的玻璃：浮层、底部标签栏、toast */
+  /* 更厚的玻璃：浮层、底部标签栏、toast。
+     浮层要压住背后的滚动内容，所以着色更重、霜化略高，
+     但它仍然参与折射 —— 只是洗白更多。 */
   .glass-thick {
-    background: rgba(255, 255, 255, 0.09);
-    backdrop-filter: blur(40px) saturate(200%);
-    -webkit-backdrop-filter: blur(40px) saturate(200%);
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.11), rgba(255, 255, 255, 0.04));
+    backdrop-filter: blur(4px) saturate(200%);
+    -webkit-backdrop-filter: blur(4px) saturate(200%);
     box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.22),
+      inset 0 1px 0 rgba(255, 255, 255, 0.72),
+      inset 0 -1px 0 rgba(255, 255, 255, 0.22),
+      inset 1px 0 0 rgba(255, 255, 255, 0.26),
+      inset -1px 0 0 rgba(255, 255, 255, 0.26),
       0 2px 2px rgba(0, 0, 0, 0.3),
       0 24px 60px -18px rgba(0, 0, 0, 0.8);
   }

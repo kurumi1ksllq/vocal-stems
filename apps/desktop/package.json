@@ -15,10 +15,11 @@
     "dist:zip": "electron-builder --win --x64 --config electron-builder.config.ts"
   },
   "dependencies": {
+    "@hookform/resolvers": "^5.2.2",
+    "@kurumi1ksllq/ui-kit": "github:kurumi1ksllq/ui-kit#v0.2.1",
+    "@tanstack/react-query": "^5.107.1",
     "@vs/shared": "workspace:*",
     "@vs/ui": "workspace:*",
-    "@hookform/resolvers": "^5.2.2",
-    "@tanstack/react-query": "^5.107.1",
     "drizzle-orm": "1.0.0-beta.24",
     "electron-log": "^5.4.4",
     "electron-store": "^11.0.2",

@@ -7,6 +7,7 @@
  */
 
 import { Layout } from '@renderer/components/layout'
+import { useGlassElements } from '@renderer/lib/use-glass-elements'
 import { AboutPage } from '@renderer/pages/about'
 import { LibraryPage } from '@renderer/pages/library'
 import { NotFoundPage } from '@renderer/pages/not-found'
@@ -29,6 +30,10 @@ const router = createHashRouter([
 ])
 
 export function App() {
+  // 给所有 .glass / .glass-thick 挂真折射（背面弯折）。
+  // 只改 CSS 类 + 这一行，20 处 className 不用动。
+  useGlassElements()
+
   return (
     <ErrorBoundary>
       <RouterProvider router={router} />
