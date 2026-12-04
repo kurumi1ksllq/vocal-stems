@@ -9,23 +9,19 @@
 pre-commit:
   parallel: false
   jobs:
+    # 不用 glob：lefthook 2.x 的 glob 对子目录文件匹配不可靠。
+    # 直接把 staged 文件列表交给 biome，让它自己按扩展名过滤。
     - name: biome
-      root: "."
-      glob: "*.{ts,tsx,js,jsx,mjs,cjs,json,jsonc,css}"
-      run: pnpm exec biome check --write --staged --no-errors-on-unmatched
+      run: pnpm exec biome check --write --no-errors-on-unmatched {staged_files}
 
     - name: typecheck
-      root: "."
-      glob: "*.{ts,tsx}"
       run: pnpm typecheck
 
 pre-push:
   parallel: false
   jobs:
     - name: verify
-      root: "."
       run: pnpm verify
 
     - name: unit tests
-      root: "."
       run: pnpm test
