@@ -240,8 +240,8 @@
   /* 玻璃面板 —— 液态玻璃。
      核心变化：霜化从 blur(30px) 降到 blur(2px)，
      边缘加四边镜面高光。
-     折射（背面弯折）由 useGlassElements 动态挂 backdrop-filter: url(#…)，
-     这里只提供 CSS 兜底和"厚度"。
+     这里的 CSS 就是最终形态：曾经还想用 SVG feDisplacementMap 叠一层真折射，
+     实测在 Chromium 下不生效，那段代码与依赖已删除（见 issue #6）。
      厚度 = 四边内高光 + 落影，不是靠加深底色。 */
   .glass {
     background: linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.02));

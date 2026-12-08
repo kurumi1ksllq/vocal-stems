@@ -7,7 +7,6 @@
  */
 
 import { Layout } from '@renderer/components/layout'
-import { useGlassElements } from '@renderer/lib/use-glass-elements'
 import { AboutPage } from '@renderer/pages/about'
 import { LibraryPage } from '@renderer/pages/library'
 import { NotFoundPage } from '@renderer/pages/not-found'
@@ -30,10 +29,9 @@ const router = createHashRouter([
 ])
 
 export function App() {
-  // 给所有 .glass / .glass-thick 挂真折射（背面弯折）。
-  // 只改 CSS 类 + 这一行，20 处 className 不用动。
-  useGlassElements()
-
+  // 玻璃观感全部由 styles.css 里的 .glass / .glass-thick 表达（四边内高光 + blur(2px) + 落影）。
+  // 曾经在这里挂过 SVG feDisplacementMap 折射，实测在 Chromium 下完全不出效果
+  // （backdrop-filter: url(#…) 写了但画面无弯折），相关实现与依赖已整体删除。见 issue #6。
   return (
     <ErrorBoundary>
       <RouterProvider router={router} />
