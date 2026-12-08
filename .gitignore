@@ -139,7 +139,9 @@ node_modules/
 # 打包用的 Python 运行时（pnpm prepare:runtime 生成，约 6.5 GB）
 /runtime/
 # 构建产物：主进程/preload 的 CJS bundle + 渲染进程 dist
-/dist-electron/
+# 用 ** 而不是前导 /：主进程 bundle 是从 apps/desktop/ 里构建的，
+# 只写 /dist-electron/ 会漏掉 apps/desktop/dist-electron/
+**/dist-electron/
 # Electron 打包产物
 /release/
 

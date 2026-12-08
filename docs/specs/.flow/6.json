@@ -1,0 +1,27 @@
+{
+  "issue": 6,
+  "title": "移除已失效的 SVG 折射层，并去掉对旧包 @kurumi1ksllq/ui-kit 的依赖",
+  "tier": "standard",
+  "tierReason": "要删 1 个文件、改 1 个 tsx、改 1 个 package.json、动锁文件，且删完后必须真跑一次构建确认没留 dangling import。不是改一行能收口的 trivial。",
+  "branch": "issue-6-drop-svg-refraction",
+  "baseBranch": "master",
+  "createdAt": "2026-12-09T07:00:00+08:00",
+  "stages": [
+    { "id": "intent", "status": "done", "note": "用户确认：删掉那段无效折射代码，不引入新样式。" },
+    { "id": "issue", "status": "in_progress" },
+    { "id": "branch", "status": "pending" },
+    { "id": "tdd", "status": "pending", "note": "仓库没有单测框架，可执行契约 = typecheck + vite build。先删代码再跑，确认没有 dangling import。也可以用一条 grep 契约：src 下不得再出现 @kurumi1ksllq。" },
+    { "id": "pr", "status": "pending" },
+    { "id": "ci", "status": "pending", "note": "仓库没有 CI；按 dev-flow 自动补一个最小 workflow（typecheck + build）。" },
+    { "id": "review", "status": "pending" },
+    { "id": "merge", "status": "pending", "note": "等用户「合并」口令。" }
+  ],
+  "scope": [
+    "删除 apps/desktop/src/renderer/lib/use-glass-elements.ts",
+    "apps/desktop/src/renderer/app.tsx: 去掉 import 与 useGlassElements() 调用，更新相关注释",
+    "apps/desktop/package.json: 去掉 @kurumi1ksllq/ui-kit 依赖",
+    "pnpm-lock.yaml: pnpm install 重新生成"
+  ],
+  "changes": [],
+  "verification": {}
+}

@@ -47,9 +47,6 @@ importers:
       '@hookform/resolvers':
         specifier: ^5.2.2
         version: 5.9.2(ajv@8.20.0)(react-hook-form@7.92.0(@types/react@19.3.0)(react@19.3.1))(zod@4.6.7)
-      '@kurumi1ksllq/ui-kit':
-        specifier: github:kurumi1ksllq/ui-kit#v0.2.1
-        version: https://codeload.github.com/kurumi1ksllq/ui-kit/tar.gz/62c4a343c441c023f5c06299a3e9ecfbab00702d(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@tanstack/react-query':
         specifier: ^5.107.1
         version: 5.107.1(@types/react@19.3.0)(react@19.3.1)
@@ -762,13 +759,6 @@ packages:
   '@js-temporal/polyfill@0.5.1':
     resolution: {integrity: sha512-hloP58zRVCRSpgDxmqCWJNlizAlUgJFqG2ypq79DCvyv9tHjRYMDOcPFjzfl/A1/YxDvRCZz8wvZvmapQnKwFQ==}
     engines: {node: '>=12'}
-
-  '@kurumi1ksllq/ui-kit@https://codeload.github.com/kurumi1ksllq/ui-kit/tar.gz/62c4a343c441c023f5c06299a3e9ecfbab00702d':
-    resolution: {gitHosted: true, integrity: sha512-nOIMD+V3Kp7eNZKnhSIl6600EcR0p5UKy/tbctaeOihmKvY1d/eb6DP4j7B4LE0Gv3pc275uznuEGT3bOKU/fA==, tarball: https://codeload.github.com/kurumi1ksllq/ui-kit/tar.gz/62c4a343c441c023f5c06299a3e9ecfbab00702d}
-    version: 0.2.1
-    peerDependencies:
-      react: '>=19.0.0'
-      react-dom: '>=19.0.0'
 
   '@ladle/react-context@1.0.1':
     resolution: {integrity: sha512-xVQ8siyOEQG6e4Knibes1uA3PTyXnqiMmfSmd5pIbkzeDty8NCBtYHhTXSlfmcDNEsw/G8OzNWo4VbyQAVDl2A==}
@@ -4889,11 +4879,6 @@ snapshots:
   '@js-temporal/polyfill@0.5.1':
     dependencies:
       jsbi: 4.3.2
-
-  '@kurumi1ksllq/ui-kit@https://codeload.github.com/kurumi1ksllq/ui-kit/tar.gz/62c4a343c441c023f5c06299a3e9ecfbab00702d(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
-    dependencies:
-      react: 19.3.1
-      react-dom: 19.3.1(react@19.3.1)
 
   '@ladle/react-context@1.0.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
